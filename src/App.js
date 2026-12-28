@@ -248,42 +248,11 @@ const Footer = ({ showReference = true }) => (
       </div>
     )}
     <footer className="site-footer">
-      <div className="footer-cols">
-        <div className="footer-col">
-          <h4>Products</h4>
-          <ul>
-            <li>VTA · Value-Type Analysis</li>
-            <li>In-depth Reports</li>
-          </ul>
-        </div>
-        <div className="footer-col">
-          <h4>Resources</h4>
-          <ul>
-            <li>Theoretical Background</li>
-            <li>Type Library</li>
-          </ul>
-        </div>
-        <div className="footer-col">
-          <h4>Support</h4>
-          <ul>
-            <li>Contact / FAQ</li>
-            <li>Privacy Policy</li>
-          </ul>
-        </div>
-        <div className="footer-col">
-          <h4>FreakIT</h4>
-          <ul>
-            <li>VTA Research Lab</li>
-            <li>About Us</li>
-          </ul>
-        </div>
-      </div>
       <div className="footer-bottom">
         <p>© 2026 FreakIT. All rights reserved.</p>
         <div className="footer-links">
-          <span>Terms of Service</span>
-          <span>Privacy</span>
-          <span>Accessibility</span>
+          <a href="https://freakit.co.kr">FreakIT</a>
+          <a href="mailto:freakit2025@gmail.com">문의</a>
         </div>
       </div>
     </footer>
@@ -1015,7 +984,7 @@ const ResultView = ({ scores }) => {
         <div className="scc-keywords" style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '30px' }}>
           {result.keywords.map((kw, i) => <span key={i} className="scc-keyword" style={{ background: 'rgba(255,255,255,0.2)', padding: '6px 14px', borderRadius: '20px', fontSize: '13px', fontWeight: 600 }}>#{kw}</span>)}
         </div>
-        <div className="scc-footer" style={{ fontSize: '13px', opacity: 0.7, fontWeight: 500 }}>freakit.net/value-test</div>
+        <div className="scc-footer" style={{ fontSize: '13px', opacity: 0.7, fontWeight: 500 }}>vta.freakit.co.kr</div>
       </div>
 
       {/* 다시하기 */}
