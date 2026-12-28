@@ -4,6 +4,7 @@ import html2canvas from 'html2canvas';
 import TYPES from './types';
 import './App.css';
 import { QUESTIONS, AXES } from './data';
+import { hasConsent, setConsent, getSessionId, useConsent, useConsentFlag } from './consent';
 
 /* ============================================
    ANALYTICS (구글 시트 연동 Webhook 기반)
@@ -18,14 +19,10 @@ const getKSTTimestamp = () => {
   return kst.toISOString().replace('Z', '+09:00');
 };
 
-// 세션(단일 익명 유저) 식별용 난수
-let sessionId = localStorage.getItem('freakit_session_id');
-if (!sessionId) {
-  sessionId = 'user_' + Math.random().toString(36).substr(2, 9);
-  localStorage.setItem('freakit_session_id', sessionId);
-}
-
+// 모든 전송은 이 함수를 지난다. 동의가 없으면 여기서 끝난다(식별자도 만들지 않는다).
 const sendToGoogleSheet = async (eventName, eventData = '') => {
+  if (!hasConsent()) return;
+
   if (!WEBHOOK_URL) {
     console.log('[Analytics 연동 대기중]', eventName, eventData);
     return;
@@ -36,7 +33,7 @@ const sendToGoogleSheet = async (eventName, eventData = '') => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        sessionId: sessionId,
+        sessionId: getSessionId(),
         event: eventName,
         data: eventData,
         timestamp: getKSTTimestamp()
@@ -48,13 +45,21 @@ const sendToGoogleSheet = async (eventName, eventData = '') => {
   }
 };
 
+// 저장소를 막은 브라우저에서는 읽기·쓰기가 예외를 던진다. 기록을 못 남겨도 검사는 끝까지 되어야 한다.
+const writeStorage = (write) => {
+  try { write(); } catch { /* 남기지 못한 채 진행한다 */ }
+};
+const readSession = (key) => {
+  try { return sessionStorage.getItem(key); } catch { return null; }
+};
+
 const Analytics = {
   _getAll() {
     try { return JSON.parse(localStorage.getItem('freakit_analytics') || '{}'); } 
     catch { return {}; }
   },
   _save(data) {
-    localStorage.setItem('freakit_analytics', JSON.stringify(data));
+    writeStorage(() => localStorage.setItem('freakit_analytics', JSON.stringify(data)));
   },
   trackStart() {
     const d = this._getAll();
@@ -66,8 +71,9 @@ const Analytics = {
   trackComplete(type) {
     // 같은 세션에서 같은 결과 중복 전송 방지
     const key = `freakit_tracked_${type}`;
-    if (sessionStorage.getItem(key)) return;
-    sessionStorage.setItem(key, '1');
+    if (readSession(key)) return;
+    // 보내지 않은 결과를 '보냄' 으로 표시하지 않는다.
+    if (hasConsent()) writeStorage(() => sessionStorage.setItem(key, '1'));
 
     const d = this._getAll();
     d.totalCompletes = (d.totalCompletes || 0) + 1;
@@ -109,17 +115,47 @@ const Analytics = {
 };
 
 /* ============================================
+   CONSENT (이용 정보 전송)
+   ============================================ */
+const ConsentCheck = () => {
+  const collect = useConsentFlag('collect');
+  const transfer = useConsentFlag('transfer');
+  return (
+    <div className="consent-box">
+      <p className="consent-title">이용 정보 전송 (선택)</p>
+      <p>
+        검사 문항의 답은 이 기기 밖으로 보내지 않습니다. 동의하시면 무작위 식별자, 검사 시작·완료, 결과 유형,
+        공유·리포트 버튼 사용, 직접 남긴 별점과 의견을 Google 시트에 기록해 서비스 개선에 쓰고 1년 보관합니다.
+        국외 이전: Google LLC(policies.google.com/privacy)의 미국 등 데이터센터 소재 국가로, 이벤트가 생길 때
+        암호화 통신으로 보냅니다. 둘 다 동의해야 보내며, 동의하지 않아도 검사는 똑같이 할 수 있습니다.{' '}
+        <a href="/privacy.html" target="_blank" rel="noreferrer">개인정보처리방침</a>
+      </p>
+      <label className="consent-check">
+        <input type="checkbox" checked={collect} onChange={(e) => setConsent('collect', e.target.checked)} />
+        <span>만 14세 이상이며, 위 이용 정보의 수집·이용에 동의합니다.</span>
+      </label>
+      <label className="consent-check">
+        <input type="checkbox" checked={transfer} onChange={(e) => setConsent('transfer', e.target.checked)} />
+        <span>위 이용 정보의 국외 이전에 동의합니다.</span>
+      </label>
+    </div>
+  );
+};
+
+/* ============================================
    SATISFACTION MODAL
    ============================================ */
 const SatisfactionModal = ({ show, onClose }) => {
   const [rating, setRating] = useState(0);
   const [feedback, setFeedback] = useState('');
+  const agreed = useConsent();
 
-  if (!show) return null;
+  // 동의하지 않은 사람에게는 묻지 않는다 — 보낼 수 없는 의견을 받는 셈이 된다.
+  if (!show || !agreed) return null;
 
   const handleSubmit = () => {
     Analytics.trackSatisfaction(rating, feedback);
-    localStorage.setItem('freakit_satisfaction_done', 'true');
+    writeStorage(() => localStorage.setItem('freakit_satisfaction_done', 'true'));
     alert('소중한 의견 감사합니다! 🙏');
     onClose();
   };
@@ -144,10 +180,14 @@ const SatisfactionModal = ({ show, onClose }) => {
         
         <textarea 
           className="modal-textarea"
-          placeholder="문의사항이나 의견이 있다면 자유롭게 남겨주세요 (선택)"
+          placeholder="의견이 있다면 남겨주세요 (선택). 이름·연락처는 적지 마세요"
           value={feedback}
           onChange={e => setFeedback(e.target.value)}
         />
+        <p className="consent-note">
+          제출하면 별점과 의견이 Google 시트(국외)에 기록되고 1년 보관합니다. 답변이 필요하면
+          freakit2025@gmail.com 으로 보내주세요.
+        </p>
         
         <button 
           className="modal-submit" 
@@ -236,7 +276,9 @@ const CodeRotator = () => {
   );
 };
 
-const Footer = ({ showReference = true }) => (
+const Footer = ({ showReference = true }) => {
+  const [showSettings, setShowSettings] = useState(false);
+  return (
   <>
     {showReference && (
       <div className="landing-extra-info">
@@ -253,11 +295,24 @@ const Footer = ({ showReference = true }) => (
         <div className="footer-links">
           <a href="https://freakit.co.kr">FreakIT</a>
           <a href="mailto:freakit2025@gmail.com">문의</a>
+          <a href="/privacy.html">개인정보처리방침</a>
+          <button type="button" className="footer-link-button" onClick={() => setShowSettings(true)}>
+            이용 정보 전송 설정
+          </button>
         </div>
       </div>
     </footer>
+    {showSettings && (
+      <div className="satisfaction-modal-overlay" onClick={() => setShowSettings(false)}>
+        <div className="satisfaction-modal" onClick={e => e.stopPropagation()}>
+          <ConsentCheck />
+          <button className="modal-close" onClick={() => setShowSettings(false)}>닫기</button>
+        </div>
+      </div>
+    )}
   </>
-);
+  );
+};
 
 function App() {
   const [step, setStep] = useState(0);
@@ -445,6 +500,8 @@ function App() {
             </div>
           </div>
 
+          <ConsentCheck />
+
           <button className="fancy-button main-start" onClick={handleStart}>
             검사 시작하기
             <span className="arrow">→</span>
@@ -552,7 +609,7 @@ const ResultView = ({ scores }) => {
         if (entries[0].isIntersecting && !satisfactionTriggered.current) {
           satisfactionTriggered.current = true;
           // Small delay so user sees the share section first
-          setTimeout(() => setShowSatisfaction(true), 800);
+          setTimeout(() => setShowSatisfaction(hasConsent()), 800);
         }
       },
       { threshold: 0.3 }
